@@ -38,7 +38,11 @@ In Razorpay add `https://YOUR-HOST/webhooks/razorpay` for `refund.processed` and
 `GET /v1/refunds` (app key) lists recent refunds. With an approver key, `GET /v1/usage?month=2026-12` gives monthly counts to bill from, and `GET /v1/refunds.csv?month=2026-12` gives a spreadsheet file.
 
 ## Versions
-v1 refunds once with approval, v2 demo mode and hosting, v3 named approvers, v4 daily limit and webhooks, v5 reports.
+- [v1](https://github.com/moreshwarp/safe-refunds/tree/a18f643): refunds once, with approval
+- [v2](https://github.com/moreshwarp/safe-refunds/tree/45ae3ed): demo mode and hosting
+- [v3](https://github.com/moreshwarp/safe-refunds/tree/6ce89c0): named approvers
+- [v4](https://github.com/moreshwarp/safe-refunds/tree/ced1a9f): daily limit and webhooks
+- [v5](https://github.com/moreshwarp/safe-refunds/tree/e77f9b8): history, usage counts, CSV
 
 ## Before real money
 Put it behind HTTPS, use Postgres (`DATABASE_URL`) with backups, test with your own test account, and get a security review.
