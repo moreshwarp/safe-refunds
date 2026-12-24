@@ -2,10 +2,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { openEngine, Rejected } from '../src/engine.js';
 import { serveScreen } from '../src/screen.js';
+import { demoRazorpay } from './demo.js';
 
 const digest = (s) => createHash('sha256').update(s).digest();
 
 export async function startService(env = process.env, { port = Number(env.PORT ?? 4400), host = env.HOST ?? '127.0.0.1', base = 'https://api.razorpay.com' } = {}) {
+  // Demo mode replaces both the Razorpay address and any keys, so it can never reach the real one.
+  const demo = env.DEMO === 'yes' ? await demoRazorpay() : null;
+  if (demo) { base = demo.base; env = { ...env, RAZORPAY_KEY_ID: 'rzp_test_demo', RAZORPAY_KEY_SECRET: 'demo' }; }
   const { RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: secret, API_KEY, ADMIN_KEY } = env;
   if (!id || !secret) throw new Error('Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
   if (!id.startsWith('rzp_test_') && env.ALLOW_LIVE !== 'yes') throw new Error('This is not a Razorpay test key. Live money stays off unless ALLOW_LIVE=yes.');
@@ -88,5 +92,9 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
       if (!worked) await new Promise((r) => setTimeout(r, 200));
     }
   })();
-  return { port: screen.port, engine, close: async () => { on = false; await loop; await screen.close(); await engine.close(); } };
+  // Something to look at on a fresh demo: one refund that goes through and two that wait.
+  if (demo) for (const [reference, rupees] of [['order-1041', 450], ['order-1042', 2500], ['order-1043', 7800]])
+    await engine.start('refund', { title: reference, to: `pay_demo${reference.slice(-4)}`, amount: rupees, paise: rupees * 100 }, { id: reference }).catch(() => {});
+
+  return { port: screen.port, engine, close: async () => { on = false; await loop; await screen.close(); await engine.close(); demo?.close(); } };
 }

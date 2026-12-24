@@ -1,0 +1,14 @@
+# One-click demo on Render's free plan. No real money: DEMO uses a built-in stand-in for Razorpay.
+services:
+  - type: web
+    name: safe-refunds-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DEMO
+        value: "yes"
+      - key: API_KEY
+        generateValue: true
+      - key: ADMIN_KEY
+        generateValue: true

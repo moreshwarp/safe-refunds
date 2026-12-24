@@ -8,6 +8,10 @@ One installation serves one business, with its own Razorpay account.
     npm install
     node --env-file=refunds/.env refunds/server.js
 
+## Host a demo
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/moreshwarp/safe-refunds). It runs with `DEMO=yes`: a stand-in Razorpay, no real money. Find `ADMIN_KEY` under the service's Environment tab and open `https://YOUR-SERVICE.onrender.com/#key=ADMIN_KEY`.
+The free plan sleeps when idle and forgets its data on restart.
+
 ## Connect your app
     curl -X POST http://localhost:4400/v1/refunds \
       -H "Authorization: Bearer $API_KEY" \
