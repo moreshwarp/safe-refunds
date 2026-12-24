@@ -1,0 +1,24 @@
+{
+  "name": "agent-engine",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Crash-safe runs for AI agents: journaled steps, replay, and no blind repeats of payments or messages",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "exports": "./src/engine.js",
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "chaos": "node --disable-warning=ExperimentalWarning chaos/run.js",
+    "screen": "node --disable-warning=ExperimentalWarning examples/screen.js",
+    "live": "node scripts/build-live.js"
+  },
+  "optionalDependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "sql.js": "^1.13.0"
+  }
+}

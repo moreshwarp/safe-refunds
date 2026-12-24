@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agent Engine: reliable execution for AI agents</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#start">Agent Engine</a>
+  <nav aria-label="Page"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#proof">Proof</a><a href="#limits">Limits</a></nav>
+</div></header>
+<main>
+<section id="start" class="hero wrap">
+  <h1>AI agents can act. Make sure they act once.</h1>
+  <p class="lead">Agent Engine is the backend that runs an AI agent’s job. If a server crashes or a reply is lost halfway, the job carries on from the same point, and a payment or message is not blindly sent again.</p>
+  <p class="actions"><a class="btn solid" href="#demo">Watch it handle a crash</a><a class="btn" href="#how">See how it works</a></p>
+</section>
+
+<section class="band"><div class="wrap three">
+  <div><h3>The problem</h3><p>An agent pays a bill. The network drops before the bank answers. Did the money go? If the agent simply tries again, it may pay twice.</p></div>
+  <div><h3>What this does</h3><p>It writes down every step before doing it. After trouble it reads that record, skips what is finished, and checks what is uncertain.</p></div>
+  <div><h3>Who it is for</h3><p>Teams whose agents move money, send messages or change records: invoice payments, refunds, payouts, customer notices.</p></div>
+</div></section>
+
+<section id="demo" class="wrap">
+  <h2>See the difference</h2>
+  <p class="sub">The same job, the same accident, two agents. Pick what goes wrong.</p>
+  <p class="task">The job: an AI agent pays an invoice of <b>₹18,400</b> to Sharma Paper Supplies.</p>
+  <div id="cases" role="group" aria-label="Choose what goes wrong">
+    <button type="button" value="crash">Computer crashes</button>
+    <button type="button" value="lost">Reply is lost</button>
+    <button type="button" value="ask">Bank can’t be checked</button>
+    <button type="button" value="normal">Nothing wrong</button>
+  </div>
+  <p id="intro"></p>
+  <div class="lanes">
+  <section id="plain" class="lane" aria-label="Ordinary agent">
+    <h2>Ordinary agent</h2>
+    <p class="trouble" role="alert"></p>
+    <ol></ol>
+    <p class="say" aria-live="polite"></p>
+    <div class="ask" hidden><strong>Did the money reach the vendor?</strong><span>The vendor’s statement shows it arrived.</span><div><button type="button" value="yes">Yes, it arrived</button><button type="button" value="no">No</button></div></div>
+    <div class="account"><span>Vendor’s account received</span><output>₹0</output></div>
+    <p class="verdict" role="status"></p>
+  </section>
+  <section id="engine" class="lane" aria-label="With Agent Engine">
+    <h2>With Agent Engine</h2>
+    <p class="trouble" role="alert"></p>
+    <ol></ol>
+    <p class="say" aria-live="polite"></p>
+    <div class="ask" hidden><strong>Did the money reach the vendor?</strong><span>The vendor’s statement shows it arrived.</span><div><button type="button" value="yes">Yes, it arrived</button><button type="button" value="no">No</button></div></div>
+    <div class="account"><span>Vendor’s account received</span><output>₹0</output></div>
+    <p class="verdict" role="status"></p>
+  </section>
+  </div>
+</section>
+
+<section id="how" class="band"><div class="wrap">
+  <h2>How it works</h2>
+  <p class="sub">Your agent decides what to do. The engine is responsible for doing it safely.</p>
+  <div class="arch" role="img" aria-label="Your agent code calls the engine, which keeps a journal in a database and calls outside services. People approve and answer on a screen.">
+    <div class="box"><b>Your agent</b><span>The model and your workflow code decide the next step.</span></div>
+    <i></i>
+    <div class="box core"><b>Agent Engine</b><span>Workers that run jobs, take over from failed workers, retry, pause and wait.</span></div>
+    <i></i>
+    <div class="pair">
+      <div class="box"><b>Journal</b><span>Postgres or SQLite. Every step, its state and every human decision.</span></div>
+      <div class="box"><b>Outside services</b><span>Bank, accounting, email, any API your agent calls.</span></div>
+    </div>
+  </div>
+  <h3 class="gap">What happens when the outcome is unknown</h3>
+  <table>
+    <tr><th>If the service…</th><th>The engine…</th></tr>
+    <tr><td>ignores repeats of the same key</td><td>sends again with the same key</td></tr>
+    <tr><td>can be asked “did this happen?”</td><td>asks first, sends only if it did not</td></tr>
+    <tr><td>offers neither</td><td>stops and asks a person</td></tr>
+  </table>
+</div></section>
+
+<section class="wrap">
+  <h2>Inside the backend</h2>
+  <div class="grid">
+    <div><h3>Durable jobs</h3><p>A job survives restarts. It can wait days for an approval and continue where it stopped.</p></div>
+    <div><h3>Many workers</h3><p>Workers share one database. A worker that lost its turn cannot overwrite the new one.</p></div>
+    <div><h3>Human approval</h3><p>Hold a payment until someone approves it. A double tap counts once.</p></div>
+    <div><h3>Decision record</h3><p>Each approval and answer is saved with a name and time.</p></div>
+    <div><h3>HTTP API</h3><p>List jobs, read a job’s history, approve, and answer. Every call needs a secret key.</p></div>
+    <div><h3>Change safety</h3><p>If the workflow code changes under a running job, the job stops instead of doing the wrong step.</p></div>
+  </div>
+  <h3 class="gap">The team’s screen</h3>
+  <figure><img src="data:image/jpeg;base64,/*SHOT*/" alt="The screen: a list of jobs that need a person, and one job asking whether a payment happened"><figcaption>A real screenshot, with invented vendors.</figcaption></figure>
+  <h3 class="gap">What a developer writes</h3>
+  <pre><code>const engine = openEngine(process.env.DATABASE_URL, {
+  tools: {
+    pay: {
+      run: (bill, { key }) => bank.pay(bill, key),
+      check: (bill, { key }) => bank.lookup(key),
+    },
+  },
+  workflows: {
+    invoice: async (ctx, bill) => {
+      if (!(await ctx.waitFor('approval')).yes) return;
+      await ctx.call('pay', bill);
+    },
+  },
+});</code></pre>
+</section>
+
+<section id="proof" class="band"><div class="wrap">
+  <h2>Tested by breaking it</h2>
+  <p class="sub">300 payment jobs on 6 workers with Postgres. We killed workers and cut the network, three runs in a row.</p>
+  <table class="num">
+    <tr><th>Run</th><th>Workers killed</th><th>Repeated by the engine</th><th>Repeated by a restart script</th><th>Asked a person</th></tr>
+    <tr><td>1</td><td>495</td><td class="ok">0</td><td>207</td><td>89</td></tr>
+    <tr><td>2</td><td>555</td><td class="ok">0</td><td>199</td><td>92</td></tr>
+    <tr><td>3</td><td>557</td><td class="ok">0</td><td>185</td><td>95</td></tr>
+  </table>
+  <p class="fine">Our own tests, with a stand-in bank and a simulated person, on one computer. The restart script was killed less often, about 200 times.</p>
+</div></section>
+
+<section id="limits" class="wrap">
+  <h2>What it does, and what it does not</h2>
+  <div class="pair">
+    <div class="yes"><h3>Works today</h3><ul><li>Resumes jobs after crashes</li><li>Avoids blind repeats of actions</li><li>Shares work across workers</li><li>Waits for human approval</li><li>Keeps a history of each job</li></ul></div>
+    <div class="no"><h3>Not yet</h3><ul><li>Separate user logins and roles</li><li>A hosted cloud service</li><li>A Python library (JavaScript only)</li><li>Upgrading jobs that are mid-way</li><li>An outside security review</li><li>A customer in production</li></ul></div>
+  </div>
+  <p class="fine">No tool can promise “exactly once” by itself. It also depends on the service being called telling the truth about what it received.</p>
+  <h3 class="gap">Where it stands</h3>
+  <p>A working early version, ready to try in a test setup. It is not ready to handle real money.</p>
+</section>
+</main>
+<footer class="wrap">The demo runs the real engine in your browser. The bank, the accidents and the ordinary agent are simulated, and all names are invented.</footer>
+<script>/*JS*/</script>
+</body>
+</html>

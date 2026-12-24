@@ -1,0 +1,26 @@
+# Safe Refunds (Razorpay)
+
+Your app or AI agent asks for a refund. It is created once, even after a crash, a lost reply or a repeated request.
+One installation serves one business, with its own Razorpay account.
+
+## Run it in test mode
+    cp refunds/.env.example refunds/.env      # fill it in yourself
+    npm install
+    node --env-file=refunds/.env refunds/server.js
+
+## Connect your app
+    curl -X POST http://localhost:4400/v1/refunds \
+      -H "Authorization: Bearer $API_KEY" \
+      -d '{"payment_id":"pay_XXXX","amount":50000,"reference":"order-1042"}'
+
+    curl http://localhost:4400/v1/refunds/order-1042 -H "Authorization: Bearer $API_KEY"
+
+`amount` is in paise. `reference` is your own id: the same id never makes a second refund.
+
+States: `processing`, `needs_approval`, `sent_to_razorpay`, `declined`, `refused`, `needs_review`.
+
+Approve or answer at `http://localhost:4400/#key=ADMIN_KEY`.
+
+## Before real money
+Put it behind HTTPS, use Postgres (`DATABASE_URL`) with backups, test with your own test account, and get a security review.
+Live keys are refused unless `ALLOW_LIVE=yes`. It has one shared admin key, not separate logins, and it does not read Razorpay webhooks.

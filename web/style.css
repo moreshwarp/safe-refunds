@@ -1,0 +1,56 @@
+@font-face { font-family: Bricolage; src: url(font.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+:root { --ground:#e9edf6; --sheet:#fff; --ink:#17224a; --soft:#5a6485; --rule:#d5dbeb; --stamp:#4b32c3; --you:#a14f00; --youbg:#fff3df; --bad:#b3261e; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --ground:#0f1428; --sheet:#171e38; --ink:#e8ecfa; --soft:#9aa3c4; --rule:#2b3458; --stamp:#a996ff; --you:#ffbe66; --youbg:#3a2a10; --bad:#ff8a80; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: baseline; padding: calc(14px + env(safe-area-inset-top)) 16px 0; max-width: 1080px; margin: auto; }
+.brand { font: 800 20px Bricolage, system-ui; color: var(--stamp); }
+#live { font-size: 13px; color: var(--soft); }
+#live.off { color: var(--bad); }
+main { max-width: 1080px; margin: auto; padding: 8px 16px 40px; display: grid; gap: 24px; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: start; }
+h1, h2, h3 { font-family: Bricolage, system-ui; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: 34px; font-weight: 750; margin: 14px 0 16px; }
+h2 { font-size: 26px; overflow-wrap: anywhere; }
+h3 { font-size: 20px; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--stamp); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: wait; }
+#tabs { display: flex; border-bottom: 2px solid var(--ink); }
+#tabs button { background: none; border: 0; padding: 10px 4px; flex: 1; color: var(--soft); white-space: nowrap; font-size: 14px; }
+#tabs button.on { background: var(--ink); color: var(--ground); border-radius: 8px 8px 0 0; }
+#jobs { background: var(--sheet); border-radius: 0 0 12px 12px; }
+.job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule); padding: 14px; }
+.job.open { box-shadow: inset 4px 0 0 var(--stamp); }
+.what { font-weight: 600; overflow-wrap: anywhere; }
+.sum { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.state, .ref { font-size: 13px; color: var(--soft); }
+.ref { text-align: right; }
+.blocked .state, .waiting .state { color: var(--you); font-weight: 600; }
+.failed .state { color: var(--bad); }
+.empty { padding: 20px 14px; color: var(--soft); }
+#detail { background: var(--sheet); border-radius: 12px; padding: 20px; margin-top: 14px; position: sticky; top: 14px; }
+.meta { margin: 6px 0 16px; color: var(--soft); font-size: 14px; }
+.back { display: none; }
+.ask { background: var(--youbg); border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+.ask p { margin: 8px 0 14px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row button { flex: 1 1 140px; min-height: 48px; border-radius: 8px; font-weight: 700; border: 2px solid var(--ink); background: var(--sheet); }
+.row button.primary { background: var(--ink); color: var(--ground); }
+.ask .fine { margin: 12px 0 0; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.step { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--rule); min-height: 62px; }
+.step small { display: block; color: var(--soft); }
+.step .said { color: var(--stamp); }
+.stamp { flex: none; min-width: 92px; text-align: center; font: 750 15px Bricolage, system-ui; padding: 5px 10px; border-radius: 6px; border: 3px double currentColor; }
+.sure .stamp { color: var(--stamp); transform: rotate(-4deg); }
+.unsure .stamp { color: var(--you); border: 2px dashed currentColor; }
+.no .stamp { color: var(--bad); }
+#toast { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 420px; margin: auto; background: var(--ink); color: var(--ground); padding: 12px 16px; border-radius: 10px; text-align: center; }
+#toast[hidden] { display: none; }
+@media (max-width: 760px) {
+  main { display: block; }
+  #detail { display: none; position: static; }
+  .reading #detail { display: block; }
+  .reading #list { display: none; }
+  .back { display: block; background: none; border: 0; padding: 0 0 14px; color: var(--stamp); font-weight: 600; }
+}
