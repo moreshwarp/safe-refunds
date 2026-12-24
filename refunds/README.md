@@ -34,6 +34,12 @@ Set `APPROVERS=asha:SECRET1,ravi:SECRET2`. Each person opens the screen with the
 ## Webhooks
 In Razorpay add `https://YOUR-HOST/webhooks/razorpay` for `refund.processed` and `refund.failed`, and set the same secret as `RAZORPAY_WEBHOOK_SECRET`.
 
+## Reports
+`GET /v1/refunds` (app key) lists recent refunds. With an approver key, `GET /v1/usage?month=2026-12` gives monthly counts to bill from, and `GET /v1/refunds.csv?month=2026-12` gives a spreadsheet file.
+
+## Versions
+v1 refunds once with approval, v2 demo mode and hosting, v3 named approvers, v4 daily limit and webhooks, v5 reports.
+
 ## Before real money
 Put it behind HTTPS, use Postgres (`DATABASE_URL`) with backups, test with your own test account, and get a security review.
 Live keys are refused unless `ALLOW_LIVE=yes`. Approvers have keys, not full logins with passwords,.

@@ -146,3 +146,17 @@ test('refunds: only a signed Razorpay webhook changes the status, once', async (
   assert.equal((await s.engine.get('order-1041')).decisions.length, 1);
   await s.close();
 });
+
+test('refunds: monthly usage and CSV are for approvers only', async () => {
+  const s = await startService({ ...(await env()), DEMO: 'yes' }, { port: 0 });
+  const url = `http://127.0.0.1:${s.port}`, h = (k) => ({ authorization: `Bearer ${k}` });
+  for (let i = 0; i < 200; i++) { if ((await (await fetch(`${url}/v1/refunds/order-1041`, { headers: h(API) })).json()).state === 'sent_to_razorpay') break; await new Promise((r) => setTimeout(r, 25)); }
+  assert.equal((await fetch(`${url}/v1/usage`, { headers: h(API) })).status, 401);
+  const use = await (await fetch(`${url}/v1/usage`, { headers: h(ADMIN) })).json();
+  assert.deepEqual([use.requests, use.refunds_sent, use.amount_paise], [3, 1, 45000]);
+  const csv = await (await fetch(`${url}/v1/refunds.csv`, { headers: h(ADMIN) })).text();
+  assert.equal(csv.trim().split('\n').length, 4);
+  assert.match(csv, /"order-1041","pay_demo1041","45000","sent_to_razorpay"/);
+  assert.equal((await (await fetch(`${url}/v1/refunds`, { headers: h(API) })).json()).refunds.length, 3);
+  await s.close();
+});

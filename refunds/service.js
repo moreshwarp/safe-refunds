@@ -107,7 +107,29 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
         await engine.signal(ref, 'razorpay', { status, refund_id: r.id }, { by: 'razorpay' });
       return send(200, { ok: true });
     }
+    // Reports are for approvers, not for the app that asks for refunds.
+    if (req.method === 'GET' && (path === '/v1/refunds.csv' || path === '/v1/usage')) {
+      if (!who(req.headers.authorization ?? '')) return send(401, { error: 'Use an approver key' });
+      const month = new URL(req.url, 'http://x').searchParams.get('month') ?? day(Date.now()).slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(month)) return send(400, { error: 'month looks like 2026-12' });
+      const rows = [];
+      for (const r of await engine.runs(100000)) if (day(r.created).startsWith(month)) rows.push({ date: day(r.created), ...view(await engine.get(r.id)) });
+      if (path === '/v1/usage') {
+        const sent = rows.filter((r) => r.state === 'sent_to_razorpay');
+        return send(200, { month, requests: rows.length, refunds_sent: sent.length, amount_paise: sent.reduce((n, r) => n + r.amount, 0) });
+      }
+      // Quoted, and never starting like a formula, so a spreadsheet treats every cell as text.
+      const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+      const head = ['date', 'reference', 'payment_id', 'amount_paise', 'state', 'refund_id', 'decided_by', 'error'];
+      const lines = rows.map((r) => [r.date, r.reference, r.payment_id, r.amount, r.state, r.refund?.refund_id, r.decided_by, r.error].map(cell).join(','));
+      return send(200, [head.join(','), ...lines].join('\n') + '\n', 'text/csv');
+    }
     if (!has(req, API_KEY)) return send(401, { error: 'Wrong or missing API key' });
+    if (req.method === 'GET' && path === '/v1/refunds') {
+      const list = [];
+      for (const r of await engine.runs(50)) list.push(view(await engine.get(r.id)));
+      return send(200, { refunds: list });
+    }
     const one = path.match(/^\/v1\/refunds\/([A-Za-z0-9_-]{1,40})$/);
     if (req.method === 'GET' && one) { const run = await engine.get(one[1]); return run ? send(200, view(run)) : send(404, { error: 'No such refund' }); }
     if (req.method !== 'POST' || path !== '/v1/refunds') return send(404, { error: 'Not found' });
