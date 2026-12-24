@@ -25,6 +25,9 @@ States: `processing`, `needs_approval`, `sent_to_razorpay`, `declined`, `refused
 
 Approve or answer at `http://localhost:4400/#key=ADMIN_KEY`.
 
+## Named approvers
+Set `APPROVERS=asha:SECRET1,ravi:SECRET2`. Each person opens the screen with their own secret, and their name is recorded on every decision.
+
 ## Before real money
 Put it behind HTTPS, use Postgres (`DATABASE_URL`) with backups, test with your own test account, and get a security review.
-Live keys are refused unless `ALLOW_LIVE=yes`. It has one shared admin key, not separate logins, and it does not read Razorpay webhooks.
+Live keys are refused unless `ALLOW_LIVE=yes`. Approvers have keys, not full logins with passwords, and it does not read Razorpay webhooks.

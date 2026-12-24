@@ -17,6 +17,12 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
   const limit = Number(env.APPROVAL_OVER_PAISE ?? 100000);
   if (!Number.isInteger(limit) || limit < 0) throw new Error('APPROVAL_OVER_PAISE must be a whole number');
 
+  // APPROVERS="asha:long-secret,ravi:another-secret" gives each person their own key.
+  const people = [['admin', ADMIN_KEY], ...String(env.APPROVERS ?? '').split(',').filter(Boolean).map((p) => p.trim().split(':'))];
+  for (const [name, key] of people) if (!/^[A-Za-z0-9 _.-]{1,40}$/.test(name) || !(key?.length >= 24) || key === API_KEY) throw new Error('Each approver needs a plain name and their own secret of 24 characters or more');
+  if (new Set(people.map((p) => p[1])).size !== people.length) throw new Error('Each approver needs a different secret');
+  const who = (header) => people.find(([, key]) => timingSafeEqual(digest(header), digest(`Bearer ${key}`)))?.[0] ?? null;
+
   async function razorpay(method, path, body, headers = {}) {
     const res = await fetch(base + path, {
       method, signal: AbortSignal.timeout(15000),
@@ -58,7 +64,8 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
   const view = (run) => {
     const state = run.status === 'done' ? (run.result?.declined ? 'declined' : 'sent_to_razorpay')
       : { waiting: 'needs_approval', blocked: 'needs_review', failed: 'refused' }[run.status] ?? 'processing';
-    return { reference: run.id, payment_id: run.input.to, amount: run.input.paise, state, refund: run.result?.refund_id ? run.result : null, error: run.error };
+    return { reference: run.id, payment_id: run.input.to, amount: run.input.paise, state, refund: run.result?.refund_id ? run.result : null, error: run.error,
+      decided_by: run.decisions.find((d) => d.what === 'approval')?.who ?? null };
   };
   const has = (req, key) => timingSafeEqual(digest(req.headers.authorization ?? ''), digest(`Bearer ${key}`));
 
@@ -83,7 +90,7 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
     send(202, view(await engine.get(b.reference)));
   };
 
-  const screen = await serveScreen(engine, { port, host, key: ADMIN_KEY, api });
+  const screen = await serveScreen(engine, { port, host, key: ADMIN_KEY, api, who });
   let on = true;
   const loop = (async () => {
     while (on) {

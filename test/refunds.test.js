@@ -110,3 +110,14 @@ run('200 refunds, each asked for twice, make 200', '', async (t) => {
   assert.equal(t.made.length, 200);
   assert.equal(new Set(t.made.map((r) => r.receipt)).size, 200);
 });
+
+test('refunds: each approver is recorded by their own name, whatever the browser claims', async () => {
+  const asha = 'c'.repeat(30);
+  const s = await startService({ ...(await env()), DEMO: 'yes', APPROVERS: `asha:${asha}` }, { port: 0 });
+  const url = `http://127.0.0.1:${s.port}`, h = (k) => ({ authorization: `Bearer ${k}` });
+  for (let i = 0; i < 200; i++) { if ((await (await fetch(`${url}/v1/refunds/order-1042`, { headers: h(API) })).json()).state === 'needs_approval') break; await new Promise((r) => setTimeout(r, 25)); }
+  await fetch(`${url}/api/runs/order-1042/approve`, { method: 'POST', headers: h(asha), body: JSON.stringify({ name: 'approval', yes: true, by: 'the boss' }) });
+  assert.equal((await (await fetch(`${url}/v1/refunds/order-1042`, { headers: h(API) })).json()).decided_by, 'asha');
+  await s.close();
+  await assert.rejects(startService({ ...(await env()), APPROVERS: 'x:short' }, { port: 0 }), /approver/);
+});

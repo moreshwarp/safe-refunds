@@ -7,7 +7,7 @@ import { Conflict } from './engine.js';
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/font.woff2': ['font.woff2', 'font/woff2'] };
 const digest = (s) => createHash('sha256').update(s).digest();
 
-export function serveScreen(engine, { port = 4300, host = '127.0.0.1', key = randomBytes(18).toString('base64url'), api } = {}) {
+export function serveScreen(engine, { port = 4300, host = '127.0.0.1', key = randomBytes(18).toString('base64url'), api, who } = {}) {
   const good = digest(`Bearer ${key}`);
   const server = createServer(async (req, res) => {
     const send = (code, body, type = 'application/json') => {
@@ -21,7 +21,9 @@ export function serveScreen(engine, { port = 4300, host = '127.0.0.1', key = ran
       // A service built on the engine adds its own routes here, with its own keys.
       if (api && (path === '/health' || path.startsWith('/v1/'))) return await api(req, path, send);
       if (!path.startsWith('/api/')) return send(404, { error: 'Not found' });
-      if (!timingSafeEqual(digest(req.headers.authorization ?? ''), good)) return send(401, { error: 'This screen needs its key. Open the link the server printed.' });
+      // With `who`, each person has their own key and the server, not the browser, says who answered.
+      const person = who ? who(req.headers.authorization ?? '') : timingSafeEqual(digest(req.headers.authorization ?? ''), good) ? '' : null;
+      if (person === null) return send(401, { error: 'This screen needs its key. Open the link the server printed.' });
 
       const [, , what, rawId, action] = path.split('/');
       if (req.method === 'GET' && what === 'runs' && !rawId) return send(200, { runs: await engine.runs(), counts: await engine.counts() });
@@ -32,7 +34,7 @@ export function serveScreen(engine, { port = 4300, host = '127.0.0.1', key = ran
         for await (const chunk of req) if ((text += chunk).length > 10_000) return send(413, { error: 'Too large' });
         let body;
         try { body = JSON.parse(text); } catch { return send(400, { error: 'Not JSON' }); }
-        const by = String(body?.by || 'screen').slice(0, 60);
+        const by = person || String(body?.by || 'screen').slice(0, 60);
         if (action === 'resolve' && Number.isInteger(body?.seq)) await engine.resolve(id, { happened: body.happened, seq: body.seq, by });
         else if (action === 'approve' && typeof body?.yes === 'boolean' && typeof body?.name === 'string') await engine.signal(id, body.name, { yes: body.yes }, { onlyIfWaiting: true, by });
         else return send(400, { error: 'Unknown request' });
