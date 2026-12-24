@@ -19,7 +19,7 @@ export function serveScreen(engine, { port = 4300, host = '127.0.0.1', key = ran
       const path = req.url.split('?')[0];
       if (req.method === 'GET' && FILES[path]) return send(200, await readFile(new URL(`../web/${FILES[path][0]}`, import.meta.url)), FILES[path][1]);
       // A service built on the engine adds its own routes here, with its own keys.
-      if (api && (path === '/health' || path.startsWith('/v1/'))) return await api(req, path, send);
+      if (api && (path === '/health' || path.startsWith('/v1/') || path.startsWith('/webhooks/'))) return await api(req, path, send);
       if (!path.startsWith('/api/')) return send(404, { error: 'Not found' });
       // With `who`, each person has their own key and the server, not the browser, says who answered.
       const person = who ? who(req.headers.authorization ?? '') : timingSafeEqual(digest(req.headers.authorization ?? ''), good) ? '' : null;

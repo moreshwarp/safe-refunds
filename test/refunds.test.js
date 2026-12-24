@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHmac } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ async function database() {
   await admin.query(`CREATE DATABASE ${name}`); await admin.end();
   const url = new URL(process.env.AGENT_PG); url.pathname = name; return url.href;
 }
-const env = async () => ({ RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'y', API_KEY: API, ADMIN_KEY: ADMIN, DATABASE_URL: await database() });
+const env = async () => ({ RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'y', API_KEY: API, ADMIN_KEY: ADMIN, DAILY_LIMIT_PAISE: '100000000', DATABASE_URL: await database() });
 
 async function setup(mode) {
   const made = [];
@@ -120,4 +121,28 @@ test('refunds: each approver is recorded by their own name, whatever the browser
   assert.equal((await (await fetch(`${url}/v1/refunds/order-1042`, { headers: h(API) })).json()).decided_by, 'asha');
   await s.close();
   await assert.rejects(startService({ ...(await env()), APPROVERS: 'x:short' }, { port: 0 }), /approver/);
+});
+
+test('refunds: the daily limit holds even when requests arrive together', async () => {
+  const s = await startService({ ...(await env()), DEMO: 'yes', DAILY_LIMIT_PAISE: '1200000' }, { port: 0 });
+  // The demo already asked for 1,075,000 paise today, so only two more of 60,000 fit.
+  const codes = await Promise.all([1, 2, 3, 4, 5].map(async (i) => (await fetch(`http://127.0.0.1:${s.port}/v1/refunds`, { method: 'POST', headers: { authorization: `Bearer ${API}` }, body: JSON.stringify(ask({ reference: `d${i}`, amount: 60000 })) })).status));
+  assert.deepEqual(codes.sort(), [202, 202, 429, 429, 429]);
+  await s.close();
+});
+test('refunds: only a signed Razorpay webhook changes the status, once', async () => {
+  const s = await startService({ ...(await env()), DEMO: 'yes', RAZORPAY_WEBHOOK_SECRET: 'hook-secret' }, { port: 0 });
+  const url = `http://127.0.0.1:${s.port}`;
+  const get = async () => (await fetch(`${url}/v1/refunds/order-1041`, { headers: { authorization: `Bearer ${API}` } })).json();
+  for (let i = 0; i < 200; i++) { if ((await get()).state === 'sent_to_razorpay') break; await new Promise((r) => setTimeout(r, 25)); }
+  const body = JSON.stringify({ event: 'refund.failed', payload: { refund: { entity: { id: 'rfnd_1', payment_id: 'pay_demo1041', notes: { agent_ref: 'order-1041' } } } } });
+  const post = async (sig) => (await fetch(`${url}/webhooks/razorpay`, { method: 'POST', headers: { 'x-razorpay-signature': sig }, body })).status;
+  assert.equal(await post('forged'), 401);
+  assert.equal((await get()).state, 'sent_to_razorpay');
+  const good = createHmac('sha256', 'hook-secret').update(body).digest('hex');
+  assert.equal(await post(good), 200);
+  assert.equal(await post(good), 200);
+  assert.equal((await get()).state, 'failed_at_razorpay');
+  assert.equal((await s.engine.get('order-1041')).decisions.length, 1);
+  await s.close();
 });

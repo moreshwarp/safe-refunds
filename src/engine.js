@@ -229,8 +229,8 @@ export function openEngine(path, { workflows = {}, tools = {}, now = Date.now, l
   });
   const list = (status) => db.tx((q) => q.all('SELECT id,status,error FROM runs WHERE status=? ORDER BY created, id', status));
   // Newest first, but whatever needs a person always comes before the rest.
-  const runs = (limit = 200) => db.tx(async (q) => (await q.all("SELECT id,workflow,input,status,error,waiting_for,created FROM runs ORDER BY CASE status WHEN 'blocked' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END, created DESC, id DESC LIMIT ?", limit))
-    .map((r) => ({ id: r.id, workflow: r.workflow, input: parse(r.input), status: r.status, error: r.error, waitingFor: r.waiting_for, created: r.created })));
+  const runs = (limit = 200) => db.tx(async (q) => (await q.all("SELECT id,workflow,input,status,result,error,waiting_for,created FROM runs ORDER BY CASE status WHEN 'blocked' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END, created DESC, id DESC LIMIT ?", limit))
+    .map((r) => ({ id: r.id, workflow: r.workflow, input: parse(r.input), status: r.status, result: parse(r.result), error: r.error, waitingFor: r.waiting_for, created: r.created })));
   const counts = () => db.tx(async (q) => Object.fromEntries((await q.all('SELECT status, COUNT(*) AS n FROM runs GROUP BY status')).map((r) => [r.status, Number(r.n)])));
   return { start, signal, resolve, tick, get, list, runs, counts, close: () => db.close() };
 }

@@ -1,5 +1,5 @@
 // Safe refunds over Razorpay: your app or agent asks, the refund is created once, and you can check it.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { openEngine, Rejected } from '../src/engine.js';
 import { serveScreen } from '../src/screen.js';
 import { demoRazorpay } from './demo.js';
@@ -22,6 +22,15 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
   for (const [name, key] of people) if (!/^[A-Za-z0-9 _.-]{1,40}$/.test(name) || !(key?.length >= 24) || key === API_KEY) throw new Error('Each approver needs a plain name and their own secret of 24 characters or more');
   if (new Set(people.map((p) => p[1])).size !== people.length) throw new Error('Each approver needs a different secret');
   const who = (header) => people.find(([, key]) => timingSafeEqual(digest(header), digest(`Bearer ${key}`)))?.[0] ?? null;
+
+  const daily = Number(env.DAILY_LIMIT_PAISE ?? 5000000);
+  if (!Number.isInteger(daily) || daily < 100) throw new Error('DAILY_LIMIT_PAISE must be a whole number, 100 or more');
+  const hookSecret = env.RAZORPAY_WEBHOOK_SECRET;
+  // Days are counted in India time.
+  const day = (t) => new Date(Number(t) + 330 * 60000).toISOString().slice(0, 10);
+  // New requests are taken one at a time, so two cannot both squeeze under the daily limit.
+  let queue = Promise.resolve();
+  const oneAtATime = (fn) => (queue = queue.then(fn, fn));
 
   async function razorpay(method, path, body, headers = {}) {
     const res = await fetch(base + path, {
@@ -61,16 +70,43 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
     },
   });
 
+  // What has been asked for today, leaving out anything declined or refused.
+  const askedToday = async () => (await engine.runs(100000))
+    .filter((r) => day(r.created) === day(Date.now()) && r.status !== 'failed' && !r.result?.declined)
+    .reduce((sum, r) => sum + r.input.paise, 0);
+
   const view = (run) => {
     const state = run.status === 'done' ? (run.result?.declined ? 'declined' : 'sent_to_razorpay')
       : { waiting: 'needs_approval', blocked: 'needs_review', failed: 'refused' }[run.status] ?? 'processing';
-    return { reference: run.id, payment_id: run.input.to, amount: run.input.paise, state, refund: run.result?.refund_id ? run.result : null, error: run.error,
+    // Razorpay may report later that a refund failed; a failure outranks any other report.
+    const reports = run.decisions.filter((d) => d.what === 'razorpay').map((d) => d.answer.status);
+    const settled = reports.includes('failed') ? 'failed' : reports.at(-1);
+    return { reference: run.id, payment_id: run.input.to, amount: run.input.paise, state: settled === 'failed' ? 'failed_at_razorpay' : state,
+      refund: run.result?.refund_id ? { ...run.result, razorpay_status: settled ?? run.result.razorpay_status } : null, error: run.error,
       decided_by: run.decisions.find((d) => d.what === 'approval')?.who ?? null };
   };
   const has = (req, key) => timingSafeEqual(digest(req.headers.authorization ?? ''), digest(`Bearer ${key}`));
 
   const api = async (req, path, send) => {
     if (path === '/health') return send(200, { ok: true });
+    if (req.method === 'POST' && path === '/webhooks/razorpay') {
+      if (!hookSecret) return send(404, { error: 'Webhooks are not set up' });
+      const parts = [];
+      let size = 0;
+      for await (const chunk of req) { if ((size += chunk.length) > 100000) return send(413, { error: 'Too large' }); parts.push(chunk); }
+      const raw = Buffer.concat(parts);
+      const sign = createHmac('sha256', hookSecret).update(raw).digest('hex');
+      if (!timingSafeEqual(digest(sign), digest(req.headers['x-razorpay-signature'] ?? ''))) return send(401, { error: 'Bad signature' });
+      let event;
+      try { event = JSON.parse(raw); } catch { return send(400, { error: 'Not JSON' }); }
+      const r = event?.payload?.refund?.entity, ref = r?.notes?.agent_ref;
+      const status = { 'refund.processed': 'processed', 'refund.failed': 'failed' }[event?.event];
+      const run = status && /^[A-Za-z0-9_-]{1,40}$/.test(ref) ? await engine.get(ref) : null;
+      // Razorpay repeats deliveries; record each outcome once. Events for other refunds are accepted and ignored.
+      if (run && run.input.to === r.payment_id && !run.decisions.some((d) => d.what === 'razorpay' && d.answer.status === status))
+        await engine.signal(ref, 'razorpay', { status, refund_id: r.id }, { by: 'razorpay' });
+      return send(200, { ok: true });
+    }
     if (!has(req, API_KEY)) return send(401, { error: 'Wrong or missing API key' });
     const one = path.match(/^\/v1\/refunds\/([A-Za-z0-9_-]{1,40})$/);
     if (req.method === 'GET' && one) { const run = await engine.get(one[1]); return run ? send(200, view(run)) : send(404, { error: 'No such refund' }); }
@@ -81,13 +117,17 @@ export async function startService(env = process.env, { port = Number(env.PORT ?
     try { b = JSON.parse(text); } catch { return send(400, { error: 'Not JSON' }); }
     if (!/^pay_[A-Za-z0-9]{1,40}$/.test(b?.payment_id) || !/^[A-Za-z0-9_-]{1,40}$/.test(b?.reference) || !Number.isInteger(b?.amount) || b.amount < 100)
       return send(400, { error: 'Send payment_id (pay_...), amount in paise (100 or more) and reference (your own unique id)' });
-    try {
-      await engine.start('refund', { title: b.reference, to: b.payment_id, amount: b.amount / 100, paise: b.amount }, { id: b.reference });
-    } catch (e) {
-      if (/already exists/.test(e.message)) return send(409, { error: 'This reference was already used for a different refund' });
-      throw e;
-    }
-    send(202, view(await engine.get(b.reference)));
+    return oneAtATime(async () => {
+      if (!(await engine.get(b.reference)) && (await askedToday()) + b.amount > daily)
+        return send(429, { error: 'Daily refund limit reached. Try tomorrow or raise the limit.' });
+      try {
+        await engine.start('refund', { title: b.reference, to: b.payment_id, amount: b.amount / 100, paise: b.amount }, { id: b.reference });
+      } catch (e) {
+        if (/already exists/.test(e.message)) return send(409, { error: 'This reference was already used for a different refund' });
+        throw e;
+      }
+      send(202, view(await engine.get(b.reference)));
+    });
   };
 
   const screen = await serveScreen(engine, { port, host, key: ADMIN_KEY, api, who });

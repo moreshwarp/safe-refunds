@@ -28,6 +28,12 @@ Approve or answer at `http://localhost:4400/#key=ADMIN_KEY`.
 ## Named approvers
 Set `APPROVERS=asha:SECRET1,ravi:SECRET2`. Each person opens the screen with their own secret, and their name is recorded on every decision.
 
+## Daily limit
+`DAILY_LIMIT_PAISE` (default 5000000 = Rs 50,000) caps new refunds per India day. It assumes one running copy of the service.
+
+## Webhooks
+In Razorpay add `https://YOUR-HOST/webhooks/razorpay` for `refund.processed` and `refund.failed`, and set the same secret as `RAZORPAY_WEBHOOK_SECRET`.
+
 ## Before real money
 Put it behind HTTPS, use Postgres (`DATABASE_URL`) with backups, test with your own test account, and get a security review.
-Live keys are refused unless `ALLOW_LIVE=yes`. Approvers have keys, not full logins with passwords, and it does not read Razorpay webhooks.
+Live keys are refused unless `ALLOW_LIVE=yes`. Approvers have keys, not full logins with passwords,.
