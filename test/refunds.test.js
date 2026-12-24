@@ -8,21 +8,36 @@ import { join } from 'node:path';
 import { startService } from '../refunds/service.js';
 
 const API = 'a'.repeat(30), ADMIN = 'b'.repeat(30);
-const env = () => ({ RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'y', API_KEY: API, ADMIN_KEY: ADMIN, DATABASE_URL: join(mkdtempSync(join(tmpdir(), 'r-')), 'r.db') });
+// With AGENT_PG set, every test gets its own Postgres database.
+let n = 0;
+async function database() {
+  if (!process.env.AGENT_PG) return join(mkdtempSync(join(tmpdir(), 'r-')), 'r.db');
+  const { default: pg } = await import('pg');
+  const name = `refunds_${process.pid}_${Date.now()}_${n++}`;
+  const admin = new pg.Client({ connectionString: process.env.AGENT_PG }); await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`); await admin.end();
+  const url = new URL(process.env.AGENT_PG); url.pathname = name; return url.href;
+}
+const env = async () => ({ RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'y', API_KEY: API, ADMIN_KEY: ADMIN, DATABASE_URL: await database() });
 
 async function setup(mode) {
   const made = [];
+  let calls = 0;
   const bank = createServer(async (req, res) => {
     let text = ''; for await (const c of req) text += c;
     const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
     if (req.method === 'GET') return json(200, { items: made });
     if (mode === 'refuse') return json(400, { error: { description: 'Already fully refunded' } });
+    calls++;
+    if (mode === 'busy' && calls === 1) return json(429, { error: { description: 'Slow down' } });
     made.push({ id: 'rfnd_' + made.length, status: 'processed', ...JSON.parse(text) });
     if (mode === 'lost') return req.socket.destroy();   // refunded, but the answer never arrives
+    if (mode === 'error500') return json(500, { error: { description: 'Server error' } });
+    if (mode === 'garbage') { res.writeHead(502); return res.end('<html>bad gateway</html>'); }
     json(200, made.at(-1));
   });
   await new Promise((r) => bank.listen(0, '127.0.0.1', r));
-  const s = await startService(env(), { port: 0, base: `http://127.0.0.1:${bank.address().port}` });
+  const s = await startService(await env(), { port: 0, base: `http://127.0.0.1:${bank.address().port}` });
   const call = async (path, body, key = API) => {
     const r = await fetch(`http://127.0.0.1:${s.port}${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${key}` }, body: body && JSON.stringify(body) });
     return { code: r.status, ...(await r.json()) };
@@ -67,6 +82,31 @@ run('reused reference, bad input and wrong key are turned away', '', async (t) =
   assert.equal((await t.call('/v1/refunds', ask(), 'nope')).code, 401);
 });
 test('refunds: live keys and weak secrets are refused', async () => {
-  await assert.rejects(startService({ ...env(), RAZORPAY_KEY_ID: 'rzp_live_x' }, { port: 0 }), /test key/);
-  await assert.rejects(startService({ ...env(), ADMIN_KEY: API }, { port: 0 }), /different/);
+  await assert.rejects(startService({ ...(await env()), RAZORPAY_KEY_ID: 'rzp_live_x' }, { port: 0 }), /test key/);
+  await assert.rejects(startService({ ...(await env()), ADMIN_KEY: API }, { port: 0 }), /different/);
+});
+
+run('a declined refund never reaches Razorpay', '', async (t) => {
+  await t.call('/v1/refunds', ask({ amount: 500000 }));
+  await t.until('order-1', 'needs_approval');
+  await t.call('/api/runs/order-1/approve', { name: 'approval', yes: false }, ADMIN);
+  await t.until('order-1', 'declined');
+  assert.equal(t.made.length, 0);
+});
+run('the limit itself needs no approval', '', async (t) => {
+  await t.call('/v1/refunds', ask({ amount: 100000 }));
+  await t.until('order-1', 'sent_to_razorpay');
+});
+for (const [name, mode] of [['rate limit is retried', 'busy'], ['a server error after refunding is checked', 'error500'], ['an unreadable reply after refunding is checked', 'garbage']])
+  run(name, mode, async (t) => {
+    await t.call('/v1/refunds', ask());
+    await t.until('order-1', 'sent_to_razorpay');
+    assert.equal(t.made.length, 1);
+  });
+run('200 refunds, each asked for twice, make 200', '', async (t) => {
+  const refs = Array.from({ length: 200 }, (_, i) => `bulk-${i}`);
+  await Promise.all([...refs, ...refs].map((reference) => t.call('/v1/refunds', ask({ reference }))));
+  for (const ref of refs) await t.until(ref, 'sent_to_razorpay');
+  assert.equal(t.made.length, 200);
+  assert.equal(new Set(t.made.map((r) => r.receipt)).size, 200);
 });
